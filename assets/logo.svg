@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1900 512" width="1900" height="512">
+  <g id="cube">
+    <polygon points="256,20 464,140 256,260 48,140" fill="#4FC3F7"/>
+    <polygon points="48,140 256,260 256,500 48,380" fill="#0288D1"/>
+    <polygon points="256,260 464,140 464,380 256,500" fill="#01579B"/>
+    <g stroke="#FFFFFF" stroke-opacity="0.55" stroke-width="8" stroke-linecap="round" fill="none">
+      <path d="M152,80 L360,200 M360,80 L152,200"/>
+      <path d="M152,200 L152,440 M48,260 L256,380"/>
+      <path d="M360,200 L360,440 M256,380 L464,260"/>
+    </g>
+  </g>
+  <g id="badge">
+    <circle cx="392" cy="400" r="104" fill="#FFB300" stroke="#FFFFFF" stroke-width="12"/>
+    <path d="M341.3,381.5 A54,54 0 1 1 341.3,418.5" fill="none" stroke="#FFFFFF" stroke-width="18" stroke-linecap="round"/>
+    <polygon points="332.4,394.1 364.1,416.6 322.7,431.6" fill="#FFFFFF" stroke="#FFFFFF" stroke-width="6" stroke-linejoin="round"/>
+    <path d="M392,372 L392,402 L414,416" fill="none" stroke="#FFFFFF" stroke-width="14" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+  <text x="560" y="330" font-family="Inter, DejaVu Sans, sans-serif" font-weight="700" font-size="200" fill="#607D8B">Borg<tspan fill="#0288D1">Backup</tspan></text>
+</svg>
