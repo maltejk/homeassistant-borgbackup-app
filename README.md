@@ -6,7 +6,7 @@ A Home Assistant add-on that runs a [Borg](https://www.borgbackup.org/) backup r
 manager. It exposes an HTTP API on port 8774 for the
 [BorgBackup HA integration](https://github.com/maltejk/homeassistant-borgbackup-integration).
 
-This is AI generated code. Please find the instructions in [copilot-instructions.md](.github/copilot-instructions.md).
+This is AI generated code.
 
 ---
 
