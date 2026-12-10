@@ -48,6 +48,7 @@ This is AI generated code.
 | `keep_daily`       | `0`           | Daily archives to retain (0 = disabled; see note below)            |
 | `keep_weekly`      | `0`           | Weekly archives to retain (0 = disabled; see note below)           |
 | `keep_monthly`     | `0`           | Monthly archives to retain (0 = disabled; see note below)          |
+| `borg_timeout`     | `120`         | Seconds quick borg commands (list/info/break-lock) may take; raise for slow servers. Lock wait is half of it |
 
 > **Note:** Home Assistant manages backup retention itself (Settings → Backups →
 > "Backups to keep") since 2025.1 and deletes old backups through this add-on when

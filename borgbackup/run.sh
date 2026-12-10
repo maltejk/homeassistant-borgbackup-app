@@ -70,6 +70,7 @@ INIT_IF_NOT_EXISTS=$(bashio::config 'init_if_not_exists')
 KEEP_DAILY=$(bashio::config 'keep_daily')
 KEEP_WEEKLY=$(bashio::config 'keep_weekly')
 KEEP_MONTHLY=$(bashio::config 'keep_monthly')
+BORG_TIMEOUT=$(bashio::config 'borg_timeout' 120)
 
 mkdir -p /root/.ssh
 chmod 700 /root/.ssh
@@ -115,5 +116,6 @@ export BORGBACKUP_INIT_IF_NOT_EXISTS="$INIT_IF_NOT_EXISTS"
 export BORGBACKUP_KEEP_DAILY="$KEEP_DAILY"
 export BORGBACKUP_KEEP_WEEKLY="$KEEP_WEEKLY"
 export BORGBACKUP_KEEP_MONTHLY="$KEEP_MONTHLY"
+export BORGBACKUP_TIMEOUT="$BORG_TIMEOUT"
 
 exec python3 /api_server.py

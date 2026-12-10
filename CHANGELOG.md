@@ -16,6 +16,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Home Assistant repair issue.
 - `POST /api/repo/break-lock` runs `borg break-lock`; used by the integration's
   "repository is locked" repair flow after the user confirms.
+- `borg_timeout` option (default 120s, 30–3600): how long quick borg commands
+  (list, info, break-lock) may run, for slow borg servers. Their lock wait is
+  half of it.
 
 ### Fixed
 
@@ -24,8 +27,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   disconnect and the follow-up `terminate()` crashed with `ProcessLookupError`,
   discarding borg's error message. borg's stderr is now reported.
 - `list`/`info` used a 600s `--lock-wait` under a 120s subprocess timeout, so a
-  stale lock surfaced as an unhandled `TimeoutExpired`. They now wait at most
-  60s and report the lock error; timeouts are classified instead of crashing.
+  stale lock surfaced as an unhandled `TimeoutExpired`. They now wait for the
+  lock for half of `borg_timeout` (60s by default) and report the lock error;
+  timeouts are classified instead of crashing.
 
 ## [2.0.0] - 2026-09-22
 

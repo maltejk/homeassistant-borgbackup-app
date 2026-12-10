@@ -11,6 +11,8 @@ Environment variables (set by run.sh):
     BORGBACKUP_KEEP_DAILY    Retention: keep N daily archives
     BORGBACKUP_KEEP_WEEKLY   Retention: keep N weekly archives
     BORGBACKUP_KEEP_MONTHLY  Retention: keep N monthly archives
+    BORGBACKUP_TIMEOUT       Seconds a quick borg command (list/info/
+                             break-lock) may take; default 120
 
 API:
     GET  /api/health                  → 200 {"status": "ok"}
@@ -66,18 +68,23 @@ ARCHIVE_PREFIX = "ha-"
 # upload to still be running when HA polls the backup list).
 LOCK_WAIT = "600"
 
-# Ceiling for borg commands that should always be quick (list/info). Lower
-# than LOCK_WAIT would allow, but still generous enough to ride out the rare
-# case of a concurrent external `borg` process (e.g. a manual CLI run)
-# holding the repo lock.
-QUICK_TIMEOUT = 120
+# Ceiling for borg commands that should always be quick (list/info/
+# break-lock). Lower than LOCK_WAIT would allow, but still generous enough to
+# ride out the rare case of a concurrent external `borg` process (e.g. a
+# manual CLI run) holding the repo lock. Adjustable via the `borg_timeout`
+# add-on option for slow (e.g. remote, heavily loaded) borg servers.
+DEFAULT_QUICK_TIMEOUT = 120
+QUICK_TIMEOUT = max(
+    1, int(os.environ.get("BORGBACKUP_TIMEOUT") or DEFAULT_QUICK_TIMEOUT)
+)
 
-# Lock wait for those quick commands. Must stay well below QUICK_TIMEOUT:
-# otherwise a stale repository lock (e.g. left behind on a remote repo by a
-# `borg create` whose SSH connection died) makes borg wait silently until the
-# subprocess is killed, and the caller only sees an anonymous timeout instead
-# of borg's "Failed to create/acquire the lock" error.
-QUICK_LOCK_WAIT = "60"
+# Lock wait for those quick commands: half of QUICK_TIMEOUT. It must stay
+# well below it: otherwise a stale repository lock (e.g. left behind on a
+# remote repo by a `borg create` whose SSH connection died) makes borg wait
+# silently until the subprocess is killed, and the caller only sees an
+# anonymous timeout instead of borg's "Failed to create/acquire the lock"
+# error.
+QUICK_LOCK_WAIT = str(max(1, QUICK_TIMEOUT // 2))
 
 # borg only locks per-command; a second command against the same repo can
 # still race the first one (e.g. `list` while an upload is mid-`create`).
