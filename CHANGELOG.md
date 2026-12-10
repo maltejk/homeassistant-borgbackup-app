@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- **Add-on icon and logo.** `borgbackup/icon.png` (128×128) and
+  `borgbackup/logo.png` replace the generic placeholder in the add-on store and
+  on the add-on page. SVG sources live in `assets/`.
+
 ## [2.2.0] - 2026-12-10
 
 ### Added
