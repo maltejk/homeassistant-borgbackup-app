@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+
+- **Docs/UI terminology.** Follows Home Assistant's rename of add-ons to **apps**
+  (2026.2). Wording only — slugs, hostnames, API paths and error codes are unchanged.
+
 ## [2.2.1] - 2026-12-10
 
 ### Added
