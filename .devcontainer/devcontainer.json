@@ -1,5 +1,10 @@
 {
     "image": "python:3.14.3",
+    "features": {
+        "ghcr.io/devcontainers/features/docker-outside-of-docker:1": {
+            "moby": false
+        }
+    },
     "remoteEnv": {
         "GIT_EDITOR": "code --wait"
     }

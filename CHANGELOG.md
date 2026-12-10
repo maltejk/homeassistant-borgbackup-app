@@ -5,6 +5,32 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.2.0] - 2026-12-10
+
+### Added
+
+- **Classified borg errors.** A failed borg command now returns HTTP 500 with a
+  JSON body `{"error", "message", "detail"}` (`repo_locked`, `connection_failed`,
+  `ssh_auth_failed`, `host_key_changed`, `passphrase_incorrect`, `timeout`,
+  `unknown`) instead of a bare 500, so the integration can raise a matching
+  Home Assistant repair issue.
+- `POST /api/repo/break-lock` runs `borg break-lock`; used by the integration's
+  "repository is locked" repair flow after the user confirms.
+- `borg_timeout` option (default 120s, 30–3600): how long quick borg commands
+  (list, info, break-lock) may run, for slow borg servers. Their lock wait is
+  half of it.
+
+### Fixed
+
+- Upload: when `borg create` exited mid-stream (e.g. SSH connection to a remote
+  repo dropped), the resulting `BrokenPipeError` was mistaken for a client
+  disconnect and the follow-up `terminate()` crashed with `ProcessLookupError`,
+  discarding borg's error message. borg's stderr is now reported.
+- `list`/`info` used a 600s `--lock-wait` under a 120s subprocess timeout, so a
+  stale lock surfaced as an unhandled `TimeoutExpired`. They now wait for the
+  lock for half of `borg_timeout` (60s by default) and report the lock error;
+  timeouts are classified instead of crashing.
+
 ## [2.0.0] - 2026-09-22
 
 ### Removed

@@ -11,6 +11,8 @@ Environment variables (set by run.sh):
     BORGBACKUP_KEEP_DAILY    Retention: keep N daily archives
     BORGBACKUP_KEEP_WEEKLY   Retention: keep N weekly archives
     BORGBACKUP_KEEP_MONTHLY  Retention: keep N monthly archives
+    BORGBACKUP_TIMEOUT       Seconds a quick borg command (list/info/
+                             break-lock) may take; default 120
 
 API:
     GET  /api/health                  → 200 {"status": "ok"}
@@ -18,6 +20,12 @@ API:
     POST /api/backups                 → 201 (headers: X-Backup-Id, X-Backup-Meta)
     GET  /api/backups/{backup_id}     → 200 (streaming tar body)
     DELETE /api/backups/{backup_id}   → 204
+    POST /api/repo/break-lock         → 204 (runs `borg break-lock`)
+
+Borg failures are returned as HTTP 500 with a JSON body
+``{"error": <code>, "message": <text>, "detail": <borg stderr tail>}``;
+``<code>`` is one of ``BORG_ERROR_CODES`` so the integration can raise a
+matching Home Assistant repair issue.
 """
 
 from __future__ import annotations
@@ -60,11 +68,23 @@ ARCHIVE_PREFIX = "ha-"
 # upload to still be running when HA polls the backup list).
 LOCK_WAIT = "600"
 
-# Ceiling for borg commands that should always be quick (list/info). Lower
-# than LOCK_WAIT would allow, but still generous enough to ride out the rare
-# case of a concurrent external `borg` process (e.g. a manual CLI run)
-# holding the repo lock.
-QUICK_TIMEOUT = 120
+# Ceiling for borg commands that should always be quick (list/info/
+# break-lock). Lower than LOCK_WAIT would allow, but still generous enough to
+# ride out the rare case of a concurrent external `borg` process (e.g. a
+# manual CLI run) holding the repo lock. Adjustable via the `borg_timeout`
+# add-on option for slow (e.g. remote, heavily loaded) borg servers.
+DEFAULT_QUICK_TIMEOUT = 120
+QUICK_TIMEOUT = max(
+    1, int(os.environ.get("BORGBACKUP_TIMEOUT") or DEFAULT_QUICK_TIMEOUT)
+)
+
+# Lock wait for those quick commands: half of QUICK_TIMEOUT. It must stay
+# well below it: otherwise a stale repository lock (e.g. left behind on a
+# remote repo by a `borg create` whose SSH connection died) makes borg wait
+# silently until the subprocess is killed, and the caller only sees an
+# anonymous timeout instead of borg's "Failed to create/acquire the lock"
+# error.
+QUICK_LOCK_WAIT = str(max(1, QUICK_TIMEOUT // 2))
 
 # borg only locks per-command; a second command against the same repo can
 # still race the first one (e.g. `list` while an upload is mid-`create`).
@@ -77,6 +97,99 @@ _BORG_LOCK = asyncio.Lock()
 # generates (uuid4 hex) to rule out both path traversal and archive-name
 # injection via a crafted X-Backup-Id/backup_id.
 BACKUP_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+
+
+# ---------------------------------------------------------------------------
+# Borg error classification
+# ---------------------------------------------------------------------------
+#
+# A failed borg command is reported to the integration with a stable error
+# code, so Home Assistant can show the user what went wrong and, where one
+# exists, offer a fix (e.g. breaking a stale lock). Patterns are matched
+# case-insensitively against borg's stderr, first match wins.
+
+_ERROR_PATTERNS: list[tuple[str, tuple[str, ...]]] = [
+    (
+        "host_key_changed",
+        ("remote host identification has changed", "host key verification failed"),
+    ),
+    ("ssh_auth_failed", ("permission denied (publickey",)),
+    ("passphrase_incorrect", ("passphrase supplied in borg_passphrase",)),
+    (
+        "repo_locked",
+        ("failed to create/acquire the lock", "locktimeout", "lock.exclusive"),
+    ),
+    (
+        "connection_failed",
+        (
+            "connection closed by",
+            "connection refused",
+            "connection timed out",
+            "connection reset",
+            "could not resolve hostname",
+            "network is unreachable",
+            "no route to host",
+            "broken pipe",
+        ),
+    ),
+]
+
+_ERROR_MESSAGES: dict[str, str] = {
+    "repo_locked": "The Borg repository is locked by another (possibly stale) process.",
+    "connection_failed": "The connection to the Borg repository failed.",
+    "ssh_auth_failed": "The SSH key was rejected by the repository host.",
+    "host_key_changed": "The repository host's SSH key changed.",
+    "passphrase_incorrect": "The repository passphrase is incorrect.",
+    "timeout": "The Borg command timed out.",
+    "unknown": "The Borg command failed.",
+}
+
+BORG_ERROR_CODES = frozenset(_ERROR_MESSAGES)
+
+# Lines of borg stderr passed on to the integration (and the user).
+_DETAIL_LINES = 20
+
+
+def _stderr_text(stderr: bytes | str | None) -> str:
+    if isinstance(stderr, bytes):
+        return stderr.decode("utf-8", "replace").strip()
+    return (stderr or "").strip()
+
+
+def _classify_borg_error(stderr: str) -> str:
+    lowered = stderr.lower()
+    for code, needles in _ERROR_PATTERNS:
+        if any(needle in lowered for needle in needles):
+            return code
+    return "unknown"
+
+
+class BorgError(Exception):
+    """A classified borg failure, returned to the client as a JSON error."""
+
+    def __init__(self, code: str, detail: str = "") -> None:
+        super().__init__(f"{code}: {detail}")
+        self.code = code
+        self.message = _ERROR_MESSAGES[code]
+        self.detail = "\n".join(detail.splitlines()[-_DETAIL_LINES:])
+
+    @classmethod
+    def from_stderr(cls, stderr: bytes | str | None) -> BorgError:
+        text = _stderr_text(stderr)
+        return cls(_classify_borg_error(text), text)
+
+    @classmethod
+    def from_exception(
+        cls, exc: subprocess.CalledProcessError | subprocess.TimeoutExpired
+    ) -> BorgError:
+        if isinstance(exc, subprocess.TimeoutExpired):
+            text = _stderr_text(exc.stderr)
+            code = _classify_borg_error(text)
+            return cls("timeout" if code == "unknown" else code, text or str(exc))
+        return cls.from_stderr(exc.stderr)
+
+    def as_dict(self) -> dict[str, str]:
+        return {"error": self.code, "message": self.message, "detail": self.detail}
 
 
 # ---------------------------------------------------------------------------
@@ -108,8 +221,29 @@ def _decode_comment(comment: str) -> str:
 
 
 # ---------------------------------------------------------------------------
-# Auth middleware
+# Middlewares
 # ---------------------------------------------------------------------------
+
+
+@web.middleware
+async def _error_middleware(
+    request: web.Request, handler: web.RequestHandler
+) -> web.StreamResponse:
+    """Turn any borg failure into a JSON error body with a classified code."""
+    try:
+        return await handler(request)
+    except BorgError as exc:
+        err = exc
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
+        err = BorgError.from_exception(exc)
+    _LOG.error(
+        "%s %s failed [%s]: %s",
+        request.method,
+        request.path,
+        err.code,
+        err.detail or err.message,
+    )
+    return web.json_response(err.as_dict(), status=500)
 
 
 @web.middleware
@@ -178,20 +312,30 @@ async def _run_borg(
     ``timeout`` bounds commands that should always be quick (`list`, `info`)
     so a stuck SSH session can't wedge the request handling it; long-running
     commands (`create`, `extract`, `prune`, `compact`) intentionally pass
-    none.
+    none. Quick commands also get the shorter ``QUICK_LOCK_WAIT`` so a stale
+    lock surfaces as borg's own lock error before the timeout kills it.
     """
     loop = asyncio.get_running_loop()
+    lock_wait = QUICK_LOCK_WAIT if timeout is not None else LOCK_WAIT
     async with _BORG_LOCK:
         return await loop.run_in_executor(
             None,
             lambda: subprocess.run(
-                ["borg", "--lock-wait", LOCK_WAIT, *args],
+                ["borg", "--lock-wait", lock_wait, *args],
                 check=True,
                 capture_output=True,
                 env=_borg_env(),
                 timeout=timeout,
             ),
         )
+
+
+def _terminate(proc: asyncio.subprocess.Process) -> None:
+    """Terminate *proc*, tolerating that it may already have exited."""
+    try:
+        proc.terminate()
+    except ProcessLookupError:
+        pass
 
 
 def _ensure_repo() -> None:
@@ -263,10 +407,7 @@ def _is_missing_archive_error(exc: subprocess.CalledProcessError) -> bool:
     must not be reported to HA as a 404 — that would look like the backup was
     deleted rather than like the underlying error it actually is.
     """
-    stderr = (exc.stderr or b"").decode("utf-8", "replace") if isinstance(
-        exc.stderr, bytes
-    ) else (exc.stderr or "")
-    return "does not exist" in stderr.lower()
+    return "does not exist" in _stderr_text(exc.stderr).lower()
 
 
 async def _list_archives() -> list[dict]:
@@ -334,12 +475,8 @@ async def health(request: web.Request) -> web.Response:
 
 
 async def list_backups(request: web.Request) -> web.Response:
-    try:
-        backups = await _list_archives()
-        return web.json_response(backups)
-    except subprocess.CalledProcessError as exc:
-        _LOG.error("borg list failed: %s", exc.stderr)
-        raise web.HTTPInternalServerError(reason="borg list failed") from exc
+    # borg failures propagate to _error_middleware as a classified JSON error.
+    return web.json_response(await _list_archives())
 
 
 async def upload_backup(request: web.Request) -> web.Response:
@@ -388,13 +525,22 @@ async def upload_backup(request: web.Request) -> web.Response:
         ]
 
         client_gone: BaseException | None = None
+        # borg itself can exit mid-upload (e.g. its SSH connection to a
+        # remote repo drops); writing to its stdin then raises BrokenPipe /
+        # ConnectionReset. That is a borg failure, not a client disconnect:
+        # stop feeding it and report borg's own stderr below.
+        borg_died = False
         try:
             async for chunk in request.content.iter_chunked(CHUNK_SIZE):
-                proc.stdin.write(chunk)
-                await proc.stdin.drain()
+                try:
+                    proc.stdin.write(chunk)
+                    await proc.stdin.drain()
+                except (BrokenPipeError, ConnectionResetError):
+                    borg_died = True
+                    break
         except (ConnectionError, asyncio.CancelledError) as exc:
             client_gone = exc
-            proc.terminate()
+            _terminate(proc)
         finally:
             if client_gone is None:
                 proc.stdin.close()
@@ -418,10 +564,13 @@ async def upload_backup(request: web.Request) -> web.Response:
             pass
         raise web.HTTPInternalServerError(reason="Upload aborted") from client_gone
 
-    if returncode != 0:
-        stderr_text = b"".join(stderr_chunks).decode("utf-8", "replace").strip()
-        _LOG.error("borg create failed: %s", stderr_text)
-        raise web.HTTPInternalServerError(reason="borg create failed")
+    if returncode != 0 or borg_died:
+        err = BorgError.from_stderr(b"".join(stderr_chunks))
+        if err.code == "unknown" and borg_died:
+            # borg vanished without saying why; most often the SSH session
+            # to the repository host was cut.
+            err = BorgError("connection_failed", err.detail)
+        raise err
 
     try:
         await _prune()
@@ -445,8 +594,7 @@ async def download_backup(request: web.Request) -> web.StreamResponse:
         await _run_borg("info", f"{REPO_PATH}::{archive_name}", timeout=QUICK_TIMEOUT)
     except subprocess.CalledProcessError as exc:
         if not _is_missing_archive_error(exc):
-            _LOG.error("borg info failed: %s", exc.stderr)
-            raise web.HTTPInternalServerError(reason="borg info failed") from exc
+            raise  # classified by _error_middleware
         raise web.HTTPNotFound(reason=f"Backup {backup_id} not found") from exc
 
     async with _BORG_LOCK:
@@ -491,7 +639,7 @@ async def download_backup(request: web.Request) -> web.StreamResponse:
             # The client disconnected mid-download. Stop borg so it doesn't block
             # forever on a stdout pipe that no one is reading.
             client_gone = exc
-            proc.terminate()
+            _terminate(proc)
         finally:
             returncode = await proc.wait()
             await stderr_task
@@ -526,15 +674,10 @@ async def delete_backup(request: web.Request) -> web.Response:
         await _run_borg("info", f"{REPO_PATH}::{archive_name}", timeout=QUICK_TIMEOUT)
     except subprocess.CalledProcessError as exc:
         if not _is_missing_archive_error(exc):
-            _LOG.error("borg info failed: %s", exc.stderr)
-            raise web.HTTPInternalServerError(reason="borg info failed") from exc
+            raise  # classified by _error_middleware
         raise web.HTTPNotFound(reason=f"Backup {backup_id} not found") from exc
 
-    try:
-        await _run_borg("delete", f"{REPO_PATH}::{archive_name}")
-    except subprocess.CalledProcessError as exc:
-        _LOG.error("borg delete failed: %s", exc.stderr)
-        raise web.HTTPInternalServerError(reason="borg delete failed") from exc
+    await _run_borg("delete", f"{REPO_PATH}::{archive_name}")
 
     try:
         await _run_borg("compact", REPO_PATH)
@@ -543,6 +686,20 @@ async def delete_backup(request: web.Request) -> web.Response:
         # space isn't reclaimed until the next successful prune/delete/compact.
         _LOG.error("borg compact failed after delete: %s", exc.stderr)
 
+    return web.Response(status=204)
+
+
+async def break_lock(request: web.Request) -> web.Response:
+    """Remove a stale repository/cache lock (`borg break-lock`).
+
+    Triggered by the user from the Home Assistant repair issue for
+    ``repo_locked``. Runs through ``_run_borg`` and therefore under
+    ``_BORG_LOCK``, so it can never break a lock held by this add-on's own
+    in-flight borg command; the user confirms in HA that no other machine is
+    using the repository.
+    """
+    await _run_borg("break-lock", REPO_PATH, timeout=QUICK_TIMEOUT)
+    _LOG.warning("Repository lock on %s broken on user request", REPO_PATH)
     return web.Response(status=204)
 
 
@@ -557,7 +714,7 @@ def create_app() -> web.Application:
     # backup.as_dict() metadata); raise it well above what a realistic
     # HA metadata dict serializes to.
     app = web.Application(
-        middlewares=[_auth_middleware],
+        middlewares=[_error_middleware, _auth_middleware],
         handler_args={"max_field_size": 65536},
     )
     app.router.add_get("/api/health", health)
@@ -565,6 +722,7 @@ def create_app() -> web.Application:
     app.router.add_post("/api/backups", upload_backup)
     app.router.add_get("/api/backups/{backup_id}", download_backup)
     app.router.add_delete("/api/backups/{backup_id}", delete_backup)
+    app.router.add_post("/api/repo/break-lock", break_lock)
     return app
 
 

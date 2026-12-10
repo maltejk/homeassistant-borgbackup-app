@@ -29,3 +29,10 @@ configuration:
       Number of monthly backup archives to keep (0 = disabled). Home
       Assistant manages retention itself since 2025.1 — leave this at 0
       unless you want the add-on to additionally enforce its own limit.
+  borg_timeout:
+    name: Borg command timeout (seconds)
+    description: >
+      How long quick Borg commands (listing backups, checking an archive,
+      breaking a lock) may run before they are aborted. Borg waits up to half
+      of this for a repository lock. Default 120; raise it for slow or
+      distant Borg servers. Uploads and downloads are not limited by it.

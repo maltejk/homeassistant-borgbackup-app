@@ -6,7 +6,7 @@ A Home Assistant add-on that runs a [Borg](https://www.borgbackup.org/) backup r
 manager. It exposes an HTTP API on port 8774 for the
 [BorgBackup HA integration](https://github.com/maltejk/homeassistant-borgbackup-integration).
 
-This is AI generated code. Please find the instructions in [copilot-instructions.md](.github/copilot-instructions.md).
+This is AI generated code.
 
 ---
 
@@ -48,6 +48,7 @@ This is AI generated code. Please find the instructions in [copilot-instructions
 | `keep_daily`       | `0`           | Daily archives to retain (0 = disabled; see note below)            |
 | `keep_weekly`      | `0`           | Weekly archives to retain (0 = disabled; see note below)           |
 | `keep_monthly`     | `0`           | Monthly archives to retain (0 = disabled; see note below)          |
+| `borg_timeout`     | `120`         | Seconds quick borg commands (list/info/break-lock) may take; raise for slow servers. Lock wait is half of it |
 
 > **Note:** Home Assistant manages backup retention itself (Settings → Backups →
 > "Backups to keep") since 2025.1 and deletes old backups through this add-on when
@@ -89,6 +90,13 @@ container. It is printed in the add-on log on startup.
 | `POST`   | `/api/backups`             | Upload a backup archive  | 201       |
 | `GET`    | `/api/backups/{backup_id}` | Download a backup        | 200       |
 | `DELETE` | `/api/backups/{backup_id}` | Delete a backup          | 204       |
+| `POST`   | `/api/repo/break-lock`     | Remove a stale repo lock | 204       |
+
+Borg failures return HTTP 500 with a JSON body
+`{"error": "<code>", "message": "...", "detail": "<borg stderr>"}`, where `<code>` is
+one of `repo_locked`, `connection_failed`, `ssh_auth_failed`, `host_key_changed`,
+`passphrase_incorrect`, `timeout` or `unknown`. The integration turns these into a
+Home Assistant repair issue.
 
 **Upload headers:**
 
@@ -141,6 +149,12 @@ that HA can reach port 8774. Check the add-on network configuration.
 **Borg error during upload** — The repository is auto-initialised on first start
 when `init_if_not_exists` is enabled. If you disabled it, run `borg init`
 manually. Otherwise check the add-on log for the full borg error message.
+Classified borg errors also show up under **Settings → System → Repairs**.
+
+**"Repository is locked"** — A borg run that was cut off (typically an SSH drop to a
+remote repository) can leave a stale lock behind. Open the repair issue in Home
+Assistant and confirm to run `borg break-lock` — but only if no other machine is
+using the repository at that moment.
 
 ---
 
