@@ -1,8 +1,8 @@
-# BorgBackup Add-on
+# BorgBackup App
 
 [![License](https://img.shields.io/github/license/maltejk/homeassistant-borgbackup-app)](LICENSE)
 
-A Home Assistant add-on that runs a [Borg](https://www.borgbackup.org/) backup repository
+A Home Assistant app that runs a [Borg](https://www.borgbackup.org/) backup repository
 manager. It exposes an HTTP API on port 8774 for the
 [BorgBackup HA integration](https://github.com/maltejk/homeassistant-borgbackup-integration).
 
@@ -16,7 +16,7 @@ This is AI generated code.
   download, and delete backups through Home Assistant's native Backup UI
 - **SSH remote repositories** — supports `user@host:/path` repositories via private key
 - **Optional extra retention** — Home Assistant manages backup retention itself (since
-  2025.1); the add-on's own keep-daily / keep-weekly / keep-monthly pruning is off by
+  2025.1); the app's own keep-daily / keep-weekly / keep-monthly pruning is off by
   default and only needed as an additional safety net
 - **Encrypted** — full AES-256 encryption via Borg's native `repokey` mode
 - **Auto-generated API key** — generated on first start, never hardcoded
@@ -25,15 +25,15 @@ This is AI generated code.
 
 ## Installation
 
-1. Add this repository to your Home Assistant add-on store:
+1. Add this repository to your Home Assistant app store:
    ```
    https://github.com/maltejk/homeassistant-borgbackup-app
    ```
-2. Install the **BorgBackup** add-on.
-3. Configure the add-on (see [Configuration](#configuration) below).
-4. Start the add-on — the API key is printed in the add-on log.
+2. Install the **BorgBackup** app.
+3. Configure the app (see [Configuration](#configuration) below).
+4. Start the app — the API key is printed in the app log.
 5. Install the [BorgBackup HA integration](https://github.com/maltejk/homeassistant-borgbackup-integration).
-   If running as an HA add-on, it will be auto-discovered by Supervisor.
+   If running as an HA app, it will be auto-discovered by Supervisor.
 
 ---
 
@@ -51,14 +51,14 @@ This is AI generated code.
 | `borg_timeout`     | `120`         | Seconds quick borg commands (list/info/break-lock) may take; raise for slow servers. Lock wait is half of it |
 
 > **Note:** Home Assistant manages backup retention itself (Settings → Backups →
-> "Backups to keep") since 2025.1 and deletes old backups through this add-on when
+> "Backups to keep") since 2025.1 and deletes old backups through this app when
 > that limit is exceeded. The `keep_*` options are an **additional, optional** safety
-> net on top of that — leave them at `0` unless you specifically want the add-on to
+> net on top of that — leave them at `0` unless you specifically want the app to
 > also enforce its own limit (e.g. to protect against retention set to "forever" in
 > HA). Running both with different limits means the stricter one wins for a given
 > archive.
 
-> **Note:** With `init_if_not_exists: true` (the default) the add-on initialises
+> **Note:** With `init_if_not_exists: true` (the default) the app initialises
 > the repository automatically on first start — `repokey` encryption when a
 > `passphrase` is set, otherwise unencrypted. Set it to `false` to manage the
 > repo yourself:
@@ -70,9 +70,9 @@ This is AI generated code.
 
 ## API
 
-The add-on listens on port **8774**, reachable from Home Assistant (and other add-ons)
+The app listens on port **8774**, reachable from Home Assistant (and other apps)
 over the internal Supervisor network — the integration never needs the host port
-mapping. It's disabled by default; enable it in the add-on's **Network** tab only if
+mapping. It's disabled by default; enable it in the app's **Network** tab only if
 something outside HA (e.g. an external Docker host) needs to reach the API directly,
 and note that this exposes plaintext HTTP. All endpoints except `/api/health` require:
 
@@ -81,7 +81,7 @@ Authorization: Bearer <api_key>
 ```
 
 The API key is auto-generated on first start and stored at `/data/api_key` inside the
-container. It is printed in the add-on log on startup.
+container. It is printed in the app log on startup.
 
 | Method   | Path                       | Description              | Success   |
 |----------|----------------------------|--------------------------|-----------|
@@ -135,20 +135,20 @@ as intended.
 
 ## Troubleshooting
 
-**Add-on won't start** — `repo_path` is required; the add-on refuses to start without
-it. For SSH repos, verify that the SSH host is reachable from the add-on network; a
+**App won't start** — `repo_path` is required; the app refuses to start without
+it. For SSH repos, verify that the SSH host is reachable from the app network; a
 first-time connection to a new host is accepted and its key remembered automatically
 (no manual `known_hosts` step needed).
 
-**Integration shows "cannot connect"** — Confirm the add-on is running (`Started`) and
-that HA can reach port 8774. Check the add-on network configuration.
+**Integration shows "cannot connect"** — Confirm the app is running (`Started`) and
+that HA can reach port 8774. Check the app network configuration.
 
-**"Invalid API key"** — Find the current key in the add-on log at startup, or read
+**"Invalid API key"** — Find the current key in the app log at startup, or read
 `/data/api_key` inside the container.
 
 **Borg error during upload** — The repository is auto-initialised on first start
 when `init_if_not_exists` is enabled. If you disabled it, run `borg init`
-manually. Otherwise check the add-on log for the full borg error message.
+manually. Otherwise check the app log for the full borg error message.
 Classified borg errors also show up under **Settings → System → Repairs**.
 
 **"Repository is locked"** — A borg run that was cut off (typically an SSH drop to a

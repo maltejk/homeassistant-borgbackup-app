@@ -26,7 +26,7 @@ discovery:
 ports:
   8774/tcp: null
 ports_description:
-  8774/tcp: BorgBackup HTTP API (only needed for Docker hosts outside HA; the integration reaches the add-on over the internal network)
+  8774/tcp: BorgBackup HTTP API (only needed for Docker hosts outside HA; the integration reaches the app over the internal network)
 
 options:
   passphrase: ""
