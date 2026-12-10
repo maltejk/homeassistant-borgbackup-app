@@ -1,6 +1,6 @@
 ---
 name: BorgBackup
-version: "2.1.1"
+version: "2.2.0"
 slug: borgbackup
 description: >
   Borg backup repository manager with Home Assistant integration.
